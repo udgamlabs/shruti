@@ -1,8 +1,10 @@
 ![Shruti · Udgam Labs](./assets/banner.png)
 
-**UDGAM LABS** · Speech-to-text models · 22 languages
-
 # Shruti
+
+A family of 22 small speech-to-text models, one per language, each with English.
+
+[Model page](https://udgamlabs.com/models/shruti) · [Hugging Face](https://huggingface.co/collections/udgamlabs/shruti-6ad5f80d9d300685a6249c9b) · [Try it](https://udgamlabs.com/models/shruti#try) · [Technical report](https://udgamlabs.com/research/shruti-family)
 
 **Shruti is a family of 22 small speech-to-text models, one per language, each with English.** Each is one file, 29.5 or
 29.7 MB, that runs offline on a phone, a laptop or inside a web page, with no key, no account and no server. The language
@@ -375,4 +377,10 @@ needle engine (Apache-2.0), with its licence and notice in
 
 ---
 
-**About Udgam Labs.** Udgam Labs is an independent AI research lab. We work from first principles: before we build, we understand why things work, whether we are training a model, fine-tuning one or applying AI to a new problem. Udgam (उद्गम) is Sanskrit for origin. [udgamlabs.com](https://udgamlabs.com)
+## About Udgam Labs
+
+Udgam Labs is an independent AI research lab. We work from first principles: before we build, we understand why things work, whether we are training a model, fine-tuning one or applying AI to a new problem. Today we build free, open and useful AI models, and we publish them with honest numbers and a plain account of where each one falls short. Udgam (उद्गम) is Sanskrit for origin.
+
+[udgamlabs.com](https://udgamlabs.com)
+
+Udgam Labs · AI research from first principles
