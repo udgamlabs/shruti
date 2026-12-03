@@ -2,11 +2,13 @@
 
     python client.py clip.wav                       # real time, 20 ms frames
     python client.py clip.wav --rate 8000 --fast    # send as phone audio, as fast as possible
+    python client.py clip.wav --numbers digits --keywords "अपॉइंटमेंट,रुपये"   # numbers as digits, find these words
 """
 import argparse
 import asyncio
 import json
 import time
+from urllib.parse import quote
 
 import numpy as np
 from shruti_onnx import read_audio
@@ -21,6 +23,8 @@ async def main():
     p.add_argument("--rate", type=int, default=16000, help="sample rate to send at (default 16000)")
     p.add_argument("--language", help="en for speech that is all English")
     p.add_argument("--fast", action="store_true", help="send without waiting between frames")
+    p.add_argument("--numbers", choices=["digits"], help="digits: spoken numbers come back as digits (Hindi and Telugu)")
+    p.add_argument("--keywords", help='words to look for, comma-separated, e.g. "a,b,c"')
     a = p.parse_args()
 
     x = read_audio(a.wav)  # 16 kHz float
@@ -30,6 +34,7 @@ async def main():
     pcm = (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
     frame = a.rate * 2 // 50  # 20 ms of 16-bit samples
     query = f"?sample_rate={a.rate}" + (f"&lang={a.lang}" if a.lang else "") + (f"&language={a.language}" if a.language else "")
+    query += (f"&numbers={a.numbers}" if a.numbers else "") + (f"&keywords={quote(a.keywords)}" if a.keywords else "")
 
     async with connect(a.url.rstrip("/") + "/" + query) as ws:
         t0 = time.monotonic()

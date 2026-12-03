@@ -8,14 +8,22 @@ Protocol
             sample_rate  rate of the audio you send: 8000 to 48000 (default 16000)
             language     "en" for speech that is all English; leave it out to detect (default)
             silence_ms   how long a pause ends a phrase (default 500)
+            numbers      "digits": spoken numbers become digits (Hindi and Telugu models only)
+            keywords     comma-separated, URL-encoded: words to look for, even if misheard (at most 100, each 1-40 characters
+                         and 1-3 words, 150 words in all)
+            keyword_threshold  0 to 0.5, how far a heard word may be from a keyword (default 0.165)
   Send      binary frames: 16-bit little-endian PCM, mono, any frame size
             text {"type": "end"}: transcribe what is left, reply "done" and close
+            text {"type": "keywords", "keywords": ["...", "..."]}: replace the keyword list, reply "keywords_set"
   Receive   {"type": "ready", "lang": "hi", "sample_rate": 16000}
             {"type": "speech_started", "start": 1.02}
             {"type": "final", "text": "...", "language": "hi", "start": 1.02, "end": 2.71, "latency_ms": 130}
+            {"type": "keywords_set", "count": 3}
             {"type": "done"}
             {"type": "error", "message": "..."}
   Times are seconds of audio since the connection opened. latency_ms is the time from the end of the pause to the text.
+  With numbers=digits, "final" has "text" with digits and "spoken_text" with Shruti's own words.
+  With keywords, "final" has "keywords": [{"keyword": "...", "heard": "...", "score": 0.08}], lower score = closer, [] if none.
 
 Phrases are cut by Silero VAD (the same silero_vad.onnx as onnx/samples/cpp) at pauses, and at 28 s at most.
 """
@@ -31,6 +39,10 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 import onnxruntime as ort
+from indic_norm import normalize
+from itn import to_digits
+from phonetic_match import DEFAULT_THRESHOLD, match
+from phonetic_match import _words as keyword_words
 from shruti_onnx import RATE, Shruti, language_code, resample
 from websockets.asyncio.server import serve
 
@@ -40,6 +52,13 @@ WINDOW = 512             # samples per VAD step at 16 kHz (32 ms)
 MAX_PHRASE_S = 28.0      # stay under the model's 30 s window
 MIN_SPEECH_S = 0.25      # shorter blips are dropped
 PAD_S = 0.2              # audio kept before the speech starts and after it ends
+NUMBER_LANGS = ("hi", "te")   # the languages itn.to_digits knows
+MAX_KEYWORDS = 100           # these limits keep matching under about 1 s for a full 28 s phrase (see README)
+MAX_KEYWORD_CHARS = 40
+MAX_KEYWORD_WORDS = 3
+MAX_KEYWORD_WORDS_TOTAL = 150
+MAX_THRESHOLD = 0.5          # above this nearly anything matches, and matching gets slower
+QUEUE_PHRASES = 16           # phrases waiting for transcription per connection before the server stops reading its audio
 
 
 def vad_path(folder):
@@ -117,6 +136,68 @@ class Segmenter:
         return (start, x) if len(x) >= MIN_SPEECH_S * RATE else None
 
 
+def check_keywords(items):
+    """The keyword list as stripped strings, or ValueError saying what is wrong."""
+    if not isinstance(items, list):
+        raise ValueError("keywords must be a list of strings")
+    if len(items) > MAX_KEYWORDS:
+        raise ValueError(f"at most {MAX_KEYWORDS} keywords")
+    out, total = [], 0
+    for k in items:
+        if not isinstance(k, str):
+            raise ValueError("every keyword must be a string")
+        k = k.strip()
+        if not 1 <= len(k) <= MAX_KEYWORD_CHARS:
+            raise ValueError(f"each keyword must be 1 to {MAX_KEYWORD_CHARS} characters")
+        n = len(keyword_words(k))
+        if n == 0:
+            raise ValueError(f"keyword {k!r} has no letters to match")
+        if n > MAX_KEYWORD_WORDS:
+            raise ValueError(f"each keyword must be at most {MAX_KEYWORD_WORDS} words")
+        total += n
+        out.append(k)
+    if total > MAX_KEYWORD_WORDS_TOTAL:
+        raise ValueError(f"at most {MAX_KEYWORD_WORDS_TOTAL} keyword words in all")
+    return out
+
+
+def find_keywords(text, lang, keywords, threshold):
+    """[{"keyword", "heard", "score"}] for the keywords phonetic_match finds in `text`, in the order they were said.
+    Spelling is normalised first (indic_norm) so nukta, anusvara and joiner variants cost nothing. The match runs on the
+    normalised words; each hit is mapped back to the keyword as given and to the words of `text` as written. The map is by
+    word, so it stays right even for a token indic_norm splits (a hyphenated word) or drops (lone punctuation)."""
+    heard, origin = [], []             # normalised words, and the index of the word of `text` each came from
+    spoken = text.split()
+    for i, w in enumerate(spoken):
+        for piece in normalize(w, lang).split():
+            if piece.strip("‌‍"):   # phonetic_match ignores joiners, so a piece of only joiners is not a word
+                heard.append(piece)
+                origin.append(i)
+    given = {}                         # normalised keyword -> the keywords (as given) that normalise to it
+    for kw in keywords:
+        k = normalize(kw, lang).replace("\u200c", "").replace("\u200d", "")  # joiners never count, in any script
+        if k and kw not in given.setdefault(k, []):
+            given[k].append(kw)
+    out = []
+    for hit in match(" ".join(heard), list(given), lang, threshold):
+        words = " ".join(spoken[origin[hit["start_word"]]:origin[hit["end_word"] - 1] + 1])
+        out += [{"keyword": kw, "heard": words, "score": hit["score"]} for kw in given[hit["keyword"]]]
+    return out
+
+
+def postprocess(text, lang, numbers, keywords, threshold):
+    """Extra fields for a "final" message, from Shruti's own text. {} when no option is on.
+    lang: the model's language code. numbers: None or "digits". keywords: list of strings, may be empty.
+    Keywords are looked for in the spoken text, before numbers become digits."""
+    extra = {}
+    if numbers == "digits":
+        extra["text"] = to_digits(text, lang)
+        extra["spoken_text"] = text
+    if keywords:
+        extra["keywords"] = find_keywords(text, lang, keywords, threshold)
+    return extra
+
+
 class Server:
     def __init__(self, langs, variant, threads, workers):
         here = os.path.dirname(os.path.abspath(__file__))
@@ -129,7 +210,8 @@ class Server:
             print(f"loading {code} ({variant})")
             self.models[code] = Shruti.load(code, variant=variant, threads=threads)
         self.default = language_code(langs[0])
-        self.pool = ThreadPoolExecutor(workers)  # transcription runs here, so the server keeps reading audio meanwhile
+        self.pool = ThreadPoolExecutor(workers)  # transcription, shared by all connections
+        self.text_pool = ThreadPoolExecutor(1)   # numbers and keywords, kept apart so they never hold up transcription
 
     def options(self, path):
         q = {k: v[-1] for k, v in parse_qs(urlparse(path).query).items()}
@@ -145,11 +227,23 @@ class Server:
         silence_ms = int(q.get("silence_ms", 500))
         if not 100 <= silence_ms <= 5000:
             raise ValueError("silence_ms must be between 100 and 5000")
-        return code, rate, language, silence_ms
+        numbers = q.get("numbers")
+        if numbers not in (None, "digits"):
+            raise ValueError("numbers must be 'digits', or left out to keep the spoken words")
+        if numbers and code not in NUMBER_LANGS:
+            raise ValueError(f"numbers=digits works for the {' and '.join(NUMBER_LANGS)} models only, not {code!r}")
+        keywords = check_keywords(q["keywords"].split(",")) if "keywords" in q else []
+        try:
+            threshold = float(q.get("keyword_threshold", DEFAULT_THRESHOLD))
+        except ValueError:
+            threshold = None
+        if threshold is None or not 0 <= threshold <= MAX_THRESHOLD:
+            raise ValueError(f"keyword_threshold must be a number from 0 to {MAX_THRESHOLD}")
+        return code, rate, language, silence_ms, numbers, keywords, threshold
 
     async def handle(self, ws):
         try:
-            code, rate, language, silence_ms = self.options(ws.request.path)
+            code, rate, language, silence_ms, numbers, keywords, threshold = self.options(ws.request.path)
         except (ValueError, KeyError) as e:
             await ws.send(json.dumps({"type": "error", "message": str(e)}))
             await ws.close(1008, "bad options")
@@ -158,16 +252,31 @@ class Server:
         seg = Segmenter(Silero(self.vad_session), silence_ms)
         loop = asyncio.get_running_loop()
 
-        async def send_final(phrase):
-            heard = time.monotonic()
-            start, x = phrase
-            r = await loop.run_in_executor(self.pool, lambda: asr.transcribe(x, language=language))
-            if r["text"]:
-                await ws.send(json.dumps({"type": "final", "text": r["text"], "language": r["language"],
-                                          "start": round(start / RATE, 2), "end": round((start + len(x)) / RATE, 2),
-                                          "latency_ms": round((time.monotonic() - heard) * 1000)}, ensure_ascii=False))
+        # Phrases go through a queue to a task of their own, so this loop keeps reading the client's audio (and its replies
+        # to keepalive pings) while a phrase is transcribed. Each phrase carries the keyword list in force when it ended.
+        jobs = asyncio.Queue(QUEUE_PHRASES)
+
+        async def finals():
+            while (job := await jobs.get()) is not None:
+                (start, x), heard, kws = job
+                r = await loop.run_in_executor(self.pool, lambda: asr.transcribe(x, language=language))
+                if r["text"]:
+                    extra = {}
+                    if numbers or kws:
+                        extra = await loop.run_in_executor(self.text_pool, postprocess, r["text"], code, numbers, kws, threshold)
+                    await ws.send(json.dumps({"type": "final", "text": r["text"], "language": r["language"],
+                                              "start": round(start / RATE, 2), "end": round((start + len(x)) / RATE, 2),
+                                              "latency_ms": round((time.monotonic() - heard) * 1000), **extra}, ensure_ascii=False))
 
         await ws.send(json.dumps({"type": "ready", "lang": code, "sample_rate": rate}))
+        sender = asyncio.create_task(finals())
+        try:
+            await self.read(ws, seg, rate, jobs, keywords, sender)
+        finally:
+            sender.cancel()
+            await asyncio.gather(sender, return_exceptions=True)
+
+    async def read(self, ws, seg, rate, jobs, keywords, sender):
         async for msg in ws:
             if isinstance(msg, bytes):
                 if len(msg) % 2:
@@ -178,20 +287,31 @@ class Server:
                 for s in started:
                     await ws.send(json.dumps({"type": "speech_started", "start": round(s / RATE, 2)}))
                 for phrase in phrases:
-                    await send_final(phrase)
+                    await jobs.put((phrase, time.monotonic(), keywords))
             else:
                 try:
-                    kind = json.loads(msg).get("type")
+                    data = json.loads(msg)
+                    kind = data.get("type")
                 except (ValueError, AttributeError):
-                    kind = None
+                    data, kind = None, None
                 if kind == "end":
                     phrase = seg.flush()
                     if phrase:
-                        await send_final(phrase)
+                        await jobs.put((phrase, time.monotonic(), keywords))
+                    await jobs.put(None)
+                    await sender  # every final is sent before "done"
                     await ws.send(json.dumps({"type": "done"}))
                     await ws.close()
                     return
-                await ws.send(json.dumps({"type": "error", "message": 'text messages must be {"type": "end"}'}))
+                if kind == "keywords":  # a bad list is an error reply; the old list stays and the connection stays open
+                    try:
+                        keywords = check_keywords(data.get("keywords"))
+                    except ValueError as e:
+                        await ws.send(json.dumps({"type": "error", "message": str(e)}))
+                    else:
+                        await ws.send(json.dumps({"type": "keywords_set", "count": len(keywords)}))
+                else:
+                    await ws.send(json.dumps({"type": "error", "message": 'text messages must be {"type": "end"} or {"type": "keywords", ...}'}))
 
 
 async def main():
