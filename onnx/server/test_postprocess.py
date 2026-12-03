@@ -76,7 +76,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual(server.postprocess(TE_GENERATION, "te", "digits", [], T)["text"], TE_GENERATION.replace("రెండు", "2"))
 
     def test_a_number_word_that_is_a_misheard_word_is_still_converted(self):
-        """Known limit (REPORT.md, numbers): ref is श्रद्धांजलि, Shruti wrote 'बीस ...'. That is a recognition error;
+        """Known limit (research/numbers.md): ref is श्रद्धांजलि, Shruti wrote 'बीस ...'. That is a recognition error;
         spoken_text is there so a caller can see what Shruti actually wrote."""
         r = server.postprocess(HI_TWENTY, "hi", "digits", [], T)
         self.assertEqual(r["text"], "लोना को साथी पहलवानों ने 20 रवधांजलि दी")

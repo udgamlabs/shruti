@@ -1,6 +1,6 @@
 """Tests for phonetic_match.py. No pytest needed:  python test_phonetic_match.py
 REAL data: every Hindi / Telugu word, sentence and clip name below is an actual FLEURS reference word / Shruti 4-bit ONNX output from the
-TEST half of the split used to fit the costs (~/shruti-lab/data/{hi,te}_in_test/pairs.jsonl; clip file names are given).
+TEST half of the split used to fit the costs (FLEURS test pairs made by research/make_pairs.py; clip file names are given).
 NOT real data (no Shruti output exists in this lab for them): the 7 other Brahmic scripts (a real Hindi pair moved by code-point offset)
 and the plain-distance fallback strings (Urdu, Ol Chiki, Meetei Mayek) - those only test the code path."""
 import os

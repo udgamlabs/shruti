@@ -2,8 +2,8 @@
 
 Run (from this folder):  python -I test_indic_norm.py     or     python -I -m unittest -v test_indic_norm
 Standard library only. Reads no file: the few real clips the word-error test needs are written out below, with their clip names.
-(The lab version of this file also read all of ~/shruti-lab/data; its totals, 2081 -> 1895 Hindi and 2875 -> 2840 Telugu word
-errors, are in REPORT.md. Every pair in EQUAL and DIFFERENT was checked against that data there.)
+(The research version of this file also read all the FLEURS pairs made by research/make_pairs.py; its totals, 2081 -> 1895
+Hindi and 2875 -> 2840 Telugu word errors, came from that data. Every pair in EQUAL and DIFFERENT was checked against it.)
 """
 import os
 import sys

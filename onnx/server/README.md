@@ -150,8 +150,8 @@ What these numbers do not tell you:
   (swan); none were found in the test data, but a Hindi speaker has not yet reviewed the merge list. The Hindi number word
   list comes from web pages and was not reviewed either.
 
-The five modules come from the research folder and use only the standard library; each of the three groups has a test
-file. One change since: `phonetic_match.py` now caches its costs and skips stretches of words whose length alone puts them
+The five modules come from the research runs (reports in [research/](research/)) and use only the standard library; each
+of the three groups has a test file. One change since, apart from comments: `phonetic_match.py` now caches its costs and skips stretches of words whose length alone puts them
 over the threshold, which is about 4.6 times faster and gave identical output on 900 FLEURS sentence and keyword-list cases.
 
 ## Tested

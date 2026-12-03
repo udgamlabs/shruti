@@ -1,6 +1,6 @@
 """indic_norm: spelling-equivalence and word-boundary-free comparison for Hindi (Devanagari) and Telugu.
 
-Standard library only. Built from the sandhi test in ~/shruti-lab/sandhi/REPORT.md, where each rule's effect on Shruti's
+Standard library only. Built from the sandhi test in research/sandhi.md, where each rule's effect on Shruti's
 real FLEURS errors was measured. What each rule is, and where it comes from:
 
   zw            delete ZWJ U+200D / ZWNJ U+200C / ZWSP U+200B. They only control how a script is drawn (Unicode Standard,
@@ -11,7 +11,7 @@ real FLEURS errors was measured. What each rule is, and where it comes from:
   chandrabindu  U+0901 / U+0C01 -> anusvara (यहाँ == यहां). A Hindi spelling convention, NOT a Panini rule.
                 Costs real distinctions: हँस (laugh) vs हंस (swan) collapse.
   nukta         Devanagari nukta deleted (ज़्यादा == ज्यादा). A convention for Perso-Arabic loan sounds, NOT in Panini.
-                Costs real distinctions, but none were found in the FLEURS vocabulary (see REPORT.md, step 2).
+                Costs real distinctions, but none were found in the FLEURS vocabulary (see research/sandhi.md).
 
 Word boundaries: boundary_free_equal() compares two strings after deleting spaces, so splits and merges such as
 అదే విధంగా / అదేవిధంగా (Telugu, from the FLEURS test set) count as equal.

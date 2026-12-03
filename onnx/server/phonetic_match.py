@@ -5,10 +5,10 @@ In these blocks the 25 varga consonants sit at offsets 0x15-0x2E (0x29 is outsid
 so ONE set of sound classes serves every script (Unicode Standard ch. 12). Any other script (Urdu, Ol Chiki, Meetei Mayek, Latin ...)
 falls back to plain edit distance.
 
-The costs below were LEARNED on the train half of real Shruti output (FLEURS Hindi + Telugu, see REPORT.md), not hand-picked:
+The costs below were LEARNED on the train half of real Shruti output (FLEURS Hindi + Telugu, see research/varga.md), not hand-picked:
 cost = log(match rate / rate of that sound class being swapped). Same-row aspiration/voicing, sibilants, dental/retroflex,
 short/long vowels and dropped nasal/nukta/virama are cheap; unrelated swaps and inserted characters are expensive.
-Measured limits (REPORT / results/*.txt): ranking candidate keywords is better than plain Levenshtein (Hindi test top-1 +5 points, Telugu +2,
+Measured limits (research/varga.md): ranking candidate keywords is better than plain Levenshtein (Hindi test top-1 +5 points, Telugu +2,
 paired 95% intervals above zero for Hindi); deciding "was this keyword said?" with a threshold is NOT reliably better (Telugu yes,
 Hindi equal or worse at some false-match rates) - calibrate `threshold` on your own audio. English words that Shruti writes in Latin letters
 never match an Indic-script keyword (different scripts -> plain distance ~1).

@@ -1,7 +1,7 @@
 """Unit cases for itn.to_digits.  (input, expected, lang, category).  Run: python -I test_itn.py [-v]
 
 Written by hand BEFORE looking at the ITN output (expected values are what a Hindi / Telugu speaker would write),
-so the first-run pass rate is recorded separately from the pass rate after fixes (see REPORT.md).
+so the first-run pass rate is recorded separately from the pass rate after fixes (see research/numbers.md).
 Sources for fractional / time usage: https://sanskrit-shiksha.com/blog/hindi-numbers-1-to-100 (read live 2026-12-04):
   सवा पाँच बजे 5:15, साढ़े चार बजे 4:30, पौने छह बजे 5:45, डेढ़ बजे 1:30, ढाई बजे 2:30, ढाई सौ 250,
   सवा दो 2.25, साढ़े तीन 3.5, पौने चार 3.75, डेढ़ किलो 1.5 kg.

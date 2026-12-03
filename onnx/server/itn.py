@@ -12,7 +12,7 @@ The grammar is the old place-value idea: a unit word (0-99) is multiplied by sau
 hazaar / laakh / karod / arab / kharab (10^3, 10^5, 10^7, 10^9, 10^11) and everything is added left to right.
 Telugu uses vandala / veyyi / laksha / koti the same way, with tens + unit written as two words.
 
-Policies, each switchable by a keyword argument of to_digits() and measured in REPORT.md:
+Policies, each switchable by a keyword argument of to_digits() and measured in research/numbers.md:
   bare_one  "context" | "never" | "always"   a lone एक / ఒక is article-like ("एक बार"); "context" converts it only next
                                              to a measure word, a month, बजे, inside a bigger number, a digit run, a decimal.
   bare_two  "context" | "never" | "always"   a lone दो is 2 or the verb "give"; "context" skips verb contexts (मुझे दो, जाने दो).
@@ -441,7 +441,7 @@ HI_NUM_PREV = {_K(w) for w in "या और से व सिर्फ के�
 
 
 def _bare_two_ok(toks, i, j, policy):
-    """Lone 'दो': the number 2 or the verb 'give'.  Heuristic, see REPORT.md.
+    """Lone 'दो': the number 2 or the verb 'give'.  Heuristic, see research/numbers.md.
     numeral if a measure word follows; verb after a pronoun / verb stem / '...ने', before ना/ज़रा, or as the last word
     of a longer utterance unless the word before it is a conjunction or approximator (एक या दो, सिर्फ दो)."""
     if policy != "context":
