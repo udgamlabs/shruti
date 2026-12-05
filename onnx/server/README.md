@@ -158,8 +158,10 @@ over the threshold, which is about 4.6 times faster and gave identical output on
 
 On a Mac (Apple silicon), Hindi 4-bit build, with clips made by the macOS Hindi voice:
 
-- Text arrives about 0.6 s after the speaker stops: the 500 ms pause, then 0.1 to 0.2 s to transcribe.
-- 8 kHz audio gives the same text as 16 kHz on the test clips.
+- Text arrives about 0.6 to 0.9 s after the speaker stops: the 500 ms pause, then mostly 0.1 to 0.2 s to transcribe (up to
+  0.35 s on one clip).
+- 8 kHz audio gives the same text as 16 kHz on most clips: 3 of 4 in a re-run on 2026-12-06. On the fourth, both rates
+  misheard the first words, each differently.
 - 5 s of digital silence and 5 s of faint hiss give no text.
 - 31 s of speech with no pause is cut at 28.0 s, and the second phrase starts at 28.0 s.
 - Four connections at once, real time: all correct; with 2 workers, two of them waited 0.27 to 0.44 s for their text.
