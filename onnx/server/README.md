@@ -12,6 +12,16 @@ python client.py clip.wav                # streams a WAV file as if it were live
 The first run downloads the model (32 MB) from Hugging Face and `silero_vad.onnx` (the voice-activity detector the C++
 sample uses), and checks the detector's SHA-256.
 
+## Try it in the browser
+
+With the server running, open [demo.html](demo.html) in a browser, press Start and speak: each phrase appears after you
+pause. It is one file, with no build step and nothing loaded from the internet.
+
+- Options go in the address box, for example `ws://127.0.0.1:8765/?numbers=digits&keywords=डॉक्टर`.
+- The browser records at 16 kHz and the page sends it as 16-bit PCM, 20 ms at a time. Firefox needs version 148 or later.
+- Browsers give out the microphone only to a page from `https`, from `localhost` or opened from disk. If opening the file
+  does not work in yours, serve it: `python -m http.server 8000 --bind 127.0.0.1`, then `http://127.0.0.1:8000/demo.html`.
+
 ## Protocol
 
 Connect to `ws://127.0.0.1:8765/?lang=hindi&sample_rate=16000`.
@@ -176,8 +186,11 @@ On a Mac (Apple silicon), Hindi 4-bit build, with clips made by the macOS Hindi 
   voice, streams it at 16 kHz and 8 kHz, and checks digits, keyword matches, a keywords message in the middle of a stream,
   rejected options, that a connection with none of the new options gets exactly the old messages, and that audio is still
   read while an earlier phrase is being processed.
+- The browser page: `test_demo.py` drives `demo.html` in headless Chromium with a WAV file (the macOS Hindi voice) as the
+  microphone, and checks the text on the page and what it shows for a refused option, no server, a server that stops and a
+  refused microphone. It needs `pip install playwright && playwright install chromium`, and is skipped without them.
 
-Run all the tests (the end-to-end one is skipped when macOS `say` is missing):
+Run all the tests (the ones that need speech are skipped when macOS `say` is missing):
 
 ```bash
 for t in test_*.py; do .venv/bin/python -I $t; done
