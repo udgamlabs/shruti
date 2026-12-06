@@ -27,6 +27,9 @@ from websockets.exceptions import ConnectionClosed  # noqa: E402
 
 PHRASE_A = "मुझे कल सुबह दस बजे डॉक्टर से मिलना है"             # "I must meet the doctor tomorrow morning at ten": a number word and a keyword
 PHRASE_B = "मुझे सोमवार सुबह नौ बजे अस्पताल पहुँचना है"         # "I must reach the hospital Monday morning at nine"
+CODE_OK = "नौ आठ सात छह पाँच चार तीन दो एक शून्य तीन"            # 98765432103: `python check_digit.py 9876543210` adds the 3
+CODE_WRONG = "नौ आठ सात छह पाँच चार तीन दो एक शून्य सात"         # the last digit heard as 7 instead of 3
+CODE_SHORT = "सात तीन नौ एक पाँच दो आठ चार छह शून्य आठ"          # 73915284608, a good code; Shruti writes साथ for सात, so a digit is lost
 FINAL_KEYS = ["type", "text", "language", "start", "end", "latency_ms"]   # what a final message had before the options existed
 SERVER = None
 AUDIO = {}   # (text, rate) -> 16-bit mono PCM
@@ -39,7 +42,7 @@ def setUpModule():
     if "Lekha" not in subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout:
         raise unittest.SkipTest("the macOS Hindi voice Lekha is not installed")
     SERVER = server.Server(["hindi"], "4bit", 2, 2)
-    for text, rate in ((PHRASE_A, 16000), (PHRASE_A, 8000), (PHRASE_B, 16000)):   # made now, so no test waits on `say` inside the event loop
+    for text, rate in ((PHRASE_A, 16000), (PHRASE_A, 8000), (PHRASE_B, 16000), (CODE_OK, 16000), (CODE_WRONG, 16000), (CODE_SHORT, 16000)):   # made now, so no test waits on `say` inside the event loop
         speak(text, rate)
 
 
@@ -116,6 +119,17 @@ class Server(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(found["डाक्टर"]["score"], float)
                 self.assertTrue(0 < found["डाक्टर"]["score"] <= 0.165, found)
                 self.assertEqual(list(final)[:6], FINAL_KEYS)                            # the old fields are still first, in order
+
+    async def test_a_spoken_code_is_checked(self):
+        for text, codes in ((CODE_OK, [{"digits": "98765432103", "valid": True}]),
+                            (CODE_WRONG, [{"digits": "98765432107", "valid": False}]),    # right length, wrong check digit
+                            (CODE_SHORT, [{"digits": "3915284608", "valid": False}])):    # 10 digits: one was not heard
+            with self.subTest(text=text):
+                final = await self.only_final(text, 16000, numbers="digits", code_digits=11)
+                self.assertEqual(final["codes"], codes, final)
+                self.assertEqual(list(final)[:6], FINAL_KEYS)
+                self.assertEqual(list(final)[6:], ["spoken_text", "codes"])
+        self.assertNotIn("codes", await self.only_final(CODE_OK, 16000, numbers="digits"))   # nothing changes unless asked for
 
     async def test_a_quiet_voice_is_still_heard(self):
         # This sentence at 1/100 of the volume `say` makes: the VAD used before v6.3 found no speech in it at all.
@@ -204,7 +218,8 @@ class Server(unittest.IsolatedAsyncioTestCase):
         for query in ({"numbers": "words"}, {"numbers": "digit"}, {"keywords": ",".join(["क"] * 101)}, {"keywords": "अस्पताल,,डॉक्टर"},
                       {"keywords": "क" * 41}, {"keywords": ","}, {"keywords": "क ख ग घ"}, {"keyword_threshold": "0.6"},
                       {"keyword_threshold": "-0.1"},
-                      {"keyword_threshold": "abc"}, {"sample_rate": 100}):   # the last one is an old option, for comparison
+                      {"keyword_threshold": "abc"}, {"code_digits": "11"}, {"numbers": "digits", "code_digits": "3"},
+                      {"numbers": "digits", "code_digits": "31"}, {"numbers": "digits", "code_digits": "x"}, {"sample_rate": 100}):   # the last one is an old option, for comparison
             with self.subTest(query=query):
                 async with connect(self.url(**query)) as ws:
                     reply = await recv(ws)
@@ -216,7 +231,7 @@ class Server(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_limits_are_accepted_at_connect(self):
         for query in ({"keywords": ",".join(["क"] * 100)}, {"keywords": "क" * 40}, {"keywords": "क ख ग"}, {"keyword_threshold": "0"},
-                      {"keyword_threshold": "0.5"}):
+                      {"keyword_threshold": "0.5"}, {"numbers": "digits", "code_digits": "4"}, {"numbers": "digits", "code_digits": "30"}):
             with self.subTest(query=query):
                 async with connect(self.url(**query)) as ws:
                     self.assertEqual((await recv(ws))["type"], "ready")

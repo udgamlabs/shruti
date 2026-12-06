@@ -12,6 +12,9 @@ Wikipedia sentences; Hindi 418 clips, Telugu 472), run through the 4-bit ONNX bu
 | [numbers.md](numbers.md) | Indian place-value number words; Katapayadi | Place value confirmed, kept as `itn.py`; Katapayadi rejected |
 | [rasa_svara.md](rasa_svara.md) | Rasa (emotion in voice, Natyashastra); svara (pitch, Punjabi tone) | Unclear: needs labelled calls, or the full Punjabi test set |
 
+`check_code_run.py` (macOS only) tests the check digit on spoken codes through the running server; see
+[Codes with a check digit](../README.md#codes-with-a-check-digit).
+
 The reports mention analysis scripts and result files from the research run; those are not in this repository. The
 FLEURS pairs can be made again with `make_pairs.py` (for example `python make_pairs.py hi_in hindi test`; it needs
 `shruti-onnx`, `soundfile` and about 250 MB of downloads per language).

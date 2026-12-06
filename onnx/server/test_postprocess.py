@@ -235,8 +235,9 @@ class ConnectOptions(unittest.TestCase):
         return fake_server(models).options("/?" + query)
 
     def test_defaults_are_the_old_behaviour(self):
-        code, rate, language, silence_ms, numbers, keywords, threshold = self.opts("")
-        self.assertEqual((code, rate, language, silence_ms, numbers, keywords, threshold), ("hi", 16000, None, 500, None, [], 0.165))
+        code, rate, language, silence_ms, numbers, keywords, threshold, code_digits = self.opts("")
+        self.assertEqual((code, rate, language, silence_ms, numbers, keywords, threshold, code_digits),
+                         ("hi", 16000, None, 500, None, [], 0.165, None))
 
     def test_numbers(self):
         self.assertEqual(self.opts("numbers=digits")[4], "digits")
@@ -247,6 +248,18 @@ class ConnectOptions(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             self.opts("lang=tamil&numbers=digits")
         self.assertIn("hi and te", str(cm.exception))
+
+    def test_code_digits(self):
+        for n in (4, 11, 30):
+            self.assertEqual(self.opts(f"numbers=digits&code_digits={n}")[7], n)
+        for q in ("code_digits=11", "numbers=digits&code_digits=3", "numbers=digits&code_digits=31", "numbers=digits&code_digits=abc",
+                  "numbers=digits&code_digits=11.5", "numbers=digits&code_digits=-11"):
+            with self.assertRaises(ValueError, msg=q):
+                self.opts(q)
+        with self.assertRaises(ValueError) as cm:
+            self.opts("code_digits=11")
+        self.assertIn("numbers=digits", str(cm.exception))
+        self.assertIsNone(self.opts("numbers=digits&code_digits=")[7])   # blank value = not given, as for keywords
 
     def test_keywords_in_the_url(self):
         q = "keywords=" + quote("डॉक्टर, अस्पताल ,मिल्की वे")

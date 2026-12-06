@@ -23,6 +23,7 @@ Connect to `ws://127.0.0.1:8765/?lang=hindi&sample_rate=16000`.
 | `language` | `en` for speech that is all English; leave it out to detect | detect |
 | `silence_ms` | how long a pause ends a phrase, 100 to 5000 | 500 |
 | `numbers` | `digits`: spoken numbers come back as digits. Hindi and Telugu models only | off (words) |
+| `code_digits` | with `numbers=digits`: 4 to 30, how many digits a code has, its last digit being a check digit. Each `final` then has `codes` (see [Codes with a check digit](#codes-with-a-check-digit)) | off |
 | `keywords` | words to look for, comma-separated and URL-encoded: at most 100, each 1 to 40 characters and 1 to 3 words, 150 words in all | none |
 | `keyword_threshold` | how far a heard word may be from a keyword, 0 to 0.5; lower is stricter | 0.165 |
 
@@ -77,6 +78,40 @@ keywords run in a separate one-thread pool, so they never hold up transcription.
 - It converts what Shruti wrote. If Shruti mishears an ordinary word as a number word, the digit is wrong too: in a real
   clip it wrote `बीस` where the speaker said `श्रद्धांजलि`. Compare with `spoken_text` when it matters.
 - Shruti sometimes writes digits itself (we saw `7000` and `5 बजे` on test clips). Those stay as they are.
+
+## Codes with a check digit
+
+Shruti sometimes hears a digit wrong or loses one. For an order number or a phone number that is worse than no answer: the
+agent carries on with a wrong number. A check digit lets the server say whether a code was heard right, so the agent can ask
+again.
+
+`code_digits=11` (together with `numbers=digits`) says that your codes have 11 digits and the last one is a check digit.
+Every `final` then has `codes`:
+
+```json
+{"type": "final", "text": "मेरा कोड 98765432103 है", "language": "hi", "start": 0.0, "end": 4.2, "latency_ms": 160,
+ "spoken_text": "मेरा कोड नौ आठ सात छह पाँच चार तीन दो एक शून्य तीन है",
+ "codes": [{"digits": "98765432103", "valid": true}]}
+```
+
+`codes` has one entry for each run of 4 or more digits in `text`, in order, and is `[]` when there is none. `valid` is true
+only when the run has exactly `code_digits` digits and ends on its check digit. When it is false, `digits` is what was
+heard, so the agent can say what it caught ("I heard 3915284608, one digit short") and ask again.
+
+Make your codes with `check_digit.py`: `python check_digit.py 9876543210` prints `98765432103`, the code with its check digit
+added. It is Damm's check digit ([Wikipedia](https://en.wikipedia.org/wiki/Damm_algorithm)): it catches every single wrong
+digit and every swap of two neighbouring digits, and it needs no letters or other tables. Random mistakes of two or more
+digits get through about 1 time in 10.
+
+- **A code must be read as digits.** `numbers=digits` joins digit words with only spaces between them into one run. If Shruti
+  writes a comma or a full stop between two digit words, the run is split in two and neither half is valid: the safe
+  direction, but the caller is asked again.
+- **A long pause inside the code splits it.** A pause longer than `silence_ms` ends the phrase, and each phrase is checked on
+  its own. Raise `silence_ms` for callers who read a code in groups.
+- **Any run of 4 or more digits is in `codes`**, a price or `दस लाख` (1000000) too, with `valid` false. Read `codes` only when
+  you asked the caller for a code.
+- **Valid is not proof.** It means the length is right and the check digit fits.
+- It works on digits whatever the language; it was only tried with Hindi speech.
 
 ## Keywords
 
@@ -170,6 +205,15 @@ On a Mac (Apple silicon), Hindi 4-bit build, with clips made by the macOS Hindi 
 - 5 s of digital silence and 5 s of faint hiss give no text.
 - 31 s of speech with no pause is cut at 28.0 s, and the second phrase starts at 28.0 s.
 - Four connections at once, real time, 2 workers: one phrase each, transcribed in 0.11 to 0.17 s.
+- Codes with a check digit (`research/check_code_run.py`, 2026-12-06): 60 random codes of 10 digits and a check digit, said
+  as digit words by the macOS Hindi voice and sent through the server with `numbers=digits&code_digits=11`. Clean: 27 of 60
+  were heard exactly right. Taking any 11-digit run let 28 through, 1 of them wrong; with the check digit as well, 27 went
+  through, none wrong, and 33 were asked again. On a crude phone line (300 to 3400 Hz and white noise 10 dB under the voice,
+  my own design) 2 of 60 were heard right: an 11-digit run alone let 6 through, 4 wrong; with the check digit 3 went through,
+  1 wrong. An earlier run, on other codes and without the server ([research/numbers.md](research/numbers.md), 85 codes),
+  gave the same picture: clean, 5 wrong of 43 accepted by length and 1 of 39 with the check digit; crude phone line, 13 of 20
+  and 1 of 8. The counts are small and the voice is one synthetic voice. The check digit turns most wrong numbers into
+  "ask again"; it does not help Shruti hear digits (45% of the clean codes were heard exactly right).
 
 Why v6.3 and not v4: the same speech model after each detector, 150 clips per test, 16-bit audio, run in one process
 rather than over the WebSocket. Figures are v4, then v6.3 (2026-12-06).
@@ -190,8 +234,10 @@ Background and no-talking sounds are from the ESC-50 collection, mixed in on a c
 - Numbers and keywords: `test_postprocess.py` runs real Shruti outputs from FLEURS test clips (misheard keywords, spelling
   variants, numbers, a sentence with no keyword, Telugu, bad options). `test_server_e2e.py` speaks Hindi with the macOS
   voice, streams it at 16 kHz and 8 kHz, and checks digits, keyword matches, a keywords message in the middle of a stream,
-  rejected options, that a connection with none of the new options gets exactly the old messages, and that audio is still
-  read while an earlier phrase is being processed.
+  rejected options, spoken codes that are valid, have a wrong digit and are a digit short, that a connection with none of the
+  new options gets exactly the old messages, and that audio is still read while an earlier phrase is being processed.
+  `test_check_digit.py` checks the check digit itself: the example on its Wikipedia page, and that every wrong digit and
+  every swap of neighbours is caught on 300 random codes.
 
 Run all the tests (the end-to-end one is skipped when macOS `say` is missing):
 
@@ -215,6 +261,9 @@ for t in test_*.py; do .venv/bin/python -I $t; done
 - **No anti-aliasing filter above 16 kHz.** Audio sent at 22.05 to 48 kHz is converted by linear interpolation; this was
   not measured on real microphone audio.
 - **No authentication or TLS.** It listens on 127.0.0.1 by default. Put it behind a proxy with TLS before exposing it.
+- **Check digit: not tested with people.** Codes were said by one synthetic voice, as digit words in a row. A real caller
+  who stops between groups of digits, or Shruti writing punctuation between them, splits the code (see
+  [Codes with a check digit](#codes-with-a-check-digit)); how often is not known.
 - **Not tested:** real phone calls, real microphones, noise recorded together with the speech (it was only mixed in on a
   computer), other languages (numbers and keywords: any language but Hindi and Telugu), Linux and Windows, and more than
   four connections.
