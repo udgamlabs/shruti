@@ -9,8 +9,8 @@ python server.py --lang hindi            # several: --lang hindi,tamil
 python client.py clip.wav                # streams a WAV file as if it were live, prints what comes back
 ```
 
-The first run downloads the model (32 MB) from Hugging Face and `silero_vad.onnx` (the voice-activity detector the C++
-sample uses), and checks the detector's SHA-256.
+The first run downloads the model (32 MB) from Hugging Face and the voice-activity detector
+([Silero VAD](https://github.com/snakers4/silero-vad) v6.3, 1.3 MB, MIT licence), and checks the detector's SHA-256.
 
 ## Protocol
 
@@ -31,8 +31,7 @@ the server transcribes what is left, replies `done` and closes. Send `{"type": "
 time to replace the keyword list (see [Keywords](#keywords)). Any other text message is an error.
 
 Send audio at the rate it was recorded (phone audio as `sample_rate=8000`); the server converts it to 16 kHz by linear
-interpolation. Do not upsample phone audio first with a sharper resampler such as soxr: the voice activity detector, which
-finds the pauses, can then take much of the speech for silence.
+interpolation.
 
 You receive JSON:
 
@@ -51,7 +50,7 @@ does.
 
 ## How it works
 
-Each connection runs the audio through Silero VAD in 32 ms steps. A phrase starts when speech is heard and ends after
+Each connection runs the audio through Silero VAD v6.3 in 32 ms steps. A phrase starts when speech is heard and ends after
 `silence_ms` of quiet, or at 28 s, under the model's 30 s window. The phrase, with 0.2 s of audio kept on each side, goes
 to Shruti, and its text is sent back. Phrases under 0.25 s are dropped. Each connection queues its phrases (up to 16)
 for a task of its own, so the server keeps reading that connection's audio, and its replies to keepalive pings, while a
@@ -164,13 +163,30 @@ On a Mac (Apple silicon), Hindi 4-bit build, with clips made by the macOS Hindi 
 
 - Text arrives about 0.6 to 0.9 s after the speaker stops: the 500 ms pause, then mostly 0.1 to 0.2 s to transcribe (up to
   0.35 s on one clip).
-- 8 kHz audio: 150 FLEURS Hindi test clips (read speech, reduced to 8 kHz on a computer, not a phone line), streamed in
-  20 ms messages, came back with 25.0% of words wrong, against 22.1% for the same clips at 16 kHz (2026-12-06). It was
-  25.0% with and without soxr installed. The same clips upsampled to 16 kHz with soxr before the voice activity detector
-  gave 45% or more, because about a third of the speech was not found.
+- 150 FLEURS Hindi test clips (read speech), streamed in 20 ms messages (2026-12-06): 22.4% of words wrong at 16 kHz;
+  reduced to 8 kHz on a computer (not a phone line), 25.1% when sent as 8 kHz and 24.2% when the client upsampled them to
+  16 kHz with soxr first. With Silero VAD v4, the detector used here before, the same three came to 22.1%, 25.0% and
+  29.1%.
 - 5 s of digital silence and 5 s of faint hiss give no text.
 - 31 s of speech with no pause is cut at 28.0 s, and the second phrase starts at 28.0 s.
-- Four connections at once, real time: all correct; with 2 workers, two of them waited 0.27 to 0.44 s for their text.
+- Four connections at once, real time, 2 workers: one phrase each, transcribed in 0.11 to 0.17 s.
+
+Why v6.3 and not v4: the same speech model after each detector, 150 clips per test, 16-bit audio, run in one process
+rather than over the WebSocket. Figures are v4, then v6.3 (2026-12-06).
+
+| Test | v4 | v6.3 |
+|---|---|---|
+| Hindi, upsampled by the client with soxr: words wrong | 29.2% | 24.1% |
+| Telugu, the same: words wrong | 50.2% | 42.7% |
+| Telugu at 16 kHz / sent as 8 kHz: words wrong | 38.3% / 41.6% | 38.1% / 41.1% |
+| Quiet Hindi, loudest sample about 42 dB under full scale: words wrong | 26.7% | 24.7% |
+| Quiet Hindi, about 51 dB under: words wrong | 36.6% | 32.2% |
+| Hindi with background sound 10 dB under the voice, at 16 kHz / sent as 8 kHz: words wrong | 27.7% / 32.0% | 27.9% / 32.4% |
+| The same, upsampled by the client: words wrong | 43.9% | 31.5% |
+| 600 s of sounds with nobody talking: share of the audio handed to Shruti | 16.4% | 3.1% |
+
+Background and no-talking sounds are from the ESC-50 collection, mixed in on a computer. One CPU step of the detector
+(32 ms of audio) costs the same with both, under 0.1 ms on the Mac.
 - Numbers and keywords: `test_postprocess.py` runs real Shruti outputs from FLEURS test clips (misheard keywords, spelling
   variants, numbers, a sentence with no keyword, Telugu, bad options). `test_server_e2e.py` speaks Hindi with the macOS
   voice, streams it at 16 kHz and 8 kHz, and checks digits, keyword matches, a keywords message in the middle of a stream,
@@ -190,11 +206,16 @@ for t in test_*.py; do .venv/bin/python -I $t; done
   at once gets its text phrase by phrase; past 16 waiting phrases the server stops reading its audio until it catches up.
 - **A long stretch of fast speech with no pause can lose its end.** In a test, 8 s of the macOS Hindi voice reading three
   sentences with almost no pauses came back without the third sentence, also when the model was run on the clip directly,
-  so it is the model's behaviour. With `silence_ms=200` the three sentences were cut apart and all came back. On real read
-  speech it is rare: 1 of 418 Hindi and 0 of 472 Telugu FLEURS test clips lost 3 or more words at the end.
+  so it is the model's behaviour. With `silence_ms=200` the three sentences were cut apart and all came back (checked with
+  the earlier detector, v4). On real read speech it is rare: 1 of 418 Hindi and 0 of 472 Telugu FLEURS test clips lost 3
+  or more words at the end.
+- **Sounds that are not speech can still print words.** Of 120 ESC-50 clips with nobody talking, 26 printed some text (37
+  with v4); of 30 clips of coughs, laughs and the like, 18 did (18 with v4). Do not treat every `final` as something a
+  person said.
 - **No anti-aliasing filter above 16 kHz.** Audio sent at 22.05 to 48 kHz is converted by linear interpolation; this was
   not measured on real microphone audio.
 - **No authentication or TLS.** It listens on 127.0.0.1 by default. Put it behind a proxy with TLS before exposing it.
-- **Not tested:** real phone calls, real microphones, noise, other languages (numbers and keywords: any language but
-  Hindi and Telugu), Linux and Windows, and more than four connections.
+- **Not tested:** real phone calls, real microphones, noise recorded together with the speech (it was only mixed in on a
+  computer), other languages (numbers and keywords: any language but Hindi and Telugu), Linux and Windows, and more than
+  four connections.
 - The model's own limits apply: see [../docs/limits.md](../docs/limits.md).

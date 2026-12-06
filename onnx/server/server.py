@@ -25,7 +25,7 @@ Protocol
   With numbers=digits, "final" has "text" with digits and "spoken_text" with Shruti's own words.
   With keywords, "final" has "keywords": [{"keyword": "...", "heard": "...", "score": 0.08}], lower score = closer, [] if none.
 
-Phrases are cut by Silero VAD (the same silero_vad.onnx as onnx/samples/cpp) at pauses, and at 28 s at most.
+Phrases are cut by Silero VAD v6.3 at pauses, and at 28 s at most.
 """
 import argparse
 import asyncio
@@ -46,9 +46,11 @@ from phonetic_match import _words as keyword_words
 from shruti_onnx import RATE, Shruti, language_code
 from websockets.asyncio.server import serve
 
-VAD_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
-VAD_SHA256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+VAD_FILE = "silero_vad_v6.3.onnx"   # Silero VAD v6.3 (MIT licence), the 16 kHz file, pinned to its commit
+VAD_URL = "https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad_16k_op15.onnx"
+VAD_SHA256 = "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b"
 WINDOW = 512             # samples per VAD step at 16 kHz (32 ms)
+CONTEXT = 64             # samples of the window before, which the VAD wants in front of each step
 MAX_PHRASE_S = 28.0      # stay under the model's 30 s window
 MIN_SPEECH_S = 0.25      # shorter blips are dropped
 PAD_S = 0.2              # audio kept before the speech starts and after it ends
@@ -62,9 +64,9 @@ QUEUE_PHRASES = 16           # phrases waiting for transcription per connection 
 
 
 def vad_path(folder):
-    path = os.path.join(folder, "silero_vad.onnx")
+    path = os.path.join(folder, VAD_FILE)
     if not os.path.exists(path):
-        print("downloading silero_vad.onnx")
+        print(f"downloading {VAD_FILE}")
         urllib.request.urlretrieve(VAD_URL, path + ".part")
         os.replace(path + ".part", path)
     if hashlib.sha256(open(path, "rb").read()).hexdigest() != VAD_SHA256:
@@ -73,21 +75,24 @@ def vad_path(folder):
 
 
 class Silero:
-    """Speech probability for each 512-sample window, with the model's state carried between windows."""
+    """Speech probability for each 512-sample window. The model takes the last 64 samples of the window before in front
+    of it, and its state is carried between windows."""
 
     def __init__(self, session):
         self.session = session
-        self.h = np.zeros((2, 1, 64), np.float32)
-        self.c = np.zeros((2, 1, 64), np.float32)
+        self.state = np.zeros((2, 1, 128), np.float32)
+        self.context = np.zeros(CONTEXT, np.float32)
 
     def __call__(self, window):
-        prob, self.h, self.c = self.session.run(None, {"x": window[None], "h": self.h, "c": self.c})
+        x = np.concatenate([self.context, window]).astype(np.float32)
+        self.context = x[-CONTEXT:]
+        prob, self.state = self.session.run(None, {"input": x[None], "state": self.state, "sr": np.array(RATE, np.int64)})
         return float(prob[0, 0])
 
 
 def to_16k(x, rate):
-    """Linear interpolation, on purpose not shruti_onnx.resample. That uses soxr when it is installed, and on soxr's
-    conversion of 8 kHz audio the voice activity detector (VAD) takes much of the speech for silence."""
+    """Linear interpolation of each message on its own. Not shruti_onnx.resample: that one is made for a whole
+    recording, and here the audio arrives in small pieces."""
     if rate == RATE or not len(x):
         return x
     n = int(round(len(x) * RATE / rate))

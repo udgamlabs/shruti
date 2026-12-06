@@ -17,6 +17,8 @@ import unittest
 import wave
 from urllib.parse import quote
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import server  # noqa: E402
 from websockets.asyncio.client import connect  # noqa: E402
@@ -114,6 +116,15 @@ class Server(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(found["डाक्टर"]["score"], float)
                 self.assertTrue(0 < found["डाक्टर"]["score"] <= 0.165, found)
                 self.assertEqual(list(final)[:6], FINAL_KEYS)                            # the old fields are still first, in order
+
+    async def test_a_quiet_voice_is_still_heard(self):
+        # This sentence at 1/100 of the volume `say` makes: the VAD used before v6.3 found no speech in it at all.
+        loud = np.frombuffer(speak("आज मौसम बहुत अच्छा है", 16000), "<i2")   # "the weather is very nice today"
+        async with connect(self.url()) as ws:
+            await stream(ws, np.round(loud / 100).astype("<i2").tobytes(), 16000)
+            await ws.send(json.dumps({"type": "end"}))
+            msgs = [json.loads(m) async for m in ws]
+        self.assertIn("मौसम", " ".join(m["text"] for m in msgs if m["type"] == "final"), msgs)
 
     async def test_only_keywords(self):
         final = await self.only_final(PHRASE_B, 16000, keywords="अस्पताल,टिकट", keyword_threshold="0.1")
