@@ -126,6 +126,35 @@ after that reply (a phrase already waiting keeps the list it ended with); an emp
   keywords 0.62 s at the default threshold, 1.1 s at 0.5. Its time is part of `latency_ms`. For a short list it is a few
   milliseconds.
 
+## In a Pipecat voice agent
+
+[pipecat_stt.py](pipecat_stt.py) is an example speech-to-text service for [Pipecat](https://github.com/pipecat-ai/pipecat)
+that talks to this server.
+
+```bash
+python server.py --lang hindi                 # the server, as above
+pip install -r requirements-pipecat.txt       # Python 3.11 or newer, in the agent's environment
+python pipecat_stt.py clip.wav                # a minimal pipeline: 16-bit mono WAV -> Shruti -> printed text
+```
+
+```python
+from pipecat_stt import ShrutiSTTService
+stt = ShrutiSTTService(url="ws://127.0.0.1:8765/", options={"numbers": "digits", "keywords": "डॉक्टर,टिकट"})
+```
+
+- `options` are the server's URL options, all but `sample_rate`: audio goes at the pipeline's input rate
+  (`audio_in_sample_rate`).
+- For phone calls set `audio_in_sample_rate=8000`. On 150 FLEURS Hindi clips reduced to 8 kHz, upsampling them to 16 kHz
+  with Pipecat's resampler before they reached the server gave 31.5% of words wrong, against 25.0% when sent at 8 kHz
+  (2026-12-06).
+- Each phrase is one `TranscriptionFrame` after a pause; there are no interim frames. `frame.result` is the server's whole
+  message, with `spoken_text` and `keywords` when those options are on.
+- Pipecat's own VAD and turn detection run the conversation. The server's `speech_started` is not used.
+- The service tells Pipecat that text arrives about `silence_ms` + 0.5 s after speech ends. On a slower machine, measure
+  it and pass `ttfs_p99_latency`.
+- If the connection drops, the service connects again. Audio sent while it is down is lost. If the server cannot be
+  reached, Pipecat tries 3 times, about 4 s apart, then gives up and reports an error.
+
 ## Where these come from
 
 Both features are old ideas, kept only where a test on Shruti's real mistakes showed they help. The tests used FLEURS test
@@ -176,8 +205,11 @@ On a Mac (Apple silicon), Hindi 4-bit build, with clips made by the macOS Hindi 
   voice, streams it at 16 kHz and 8 kHz, and checks digits, keyword matches, a keywords message in the middle of a stream,
   rejected options, that a connection with none of the new options gets exactly the old messages, and that audio is still
   read while an earlier phrase is being processed.
+- Pipecat: `test_pipecat_stt.py` runs the service inside real pipelines (Pipecat 1.18.0) against the server: two phrases,
+  8 and 48 kHz input, options, refused options, a dropped connection, a server that starts late, and Pipecat's VAD and
+  turn detection after it. It is skipped without Pipecat.
 
-Run all the tests (the end-to-end one is skipped when macOS `say` is missing):
+Run all the tests (the ones that need speech are skipped when macOS `say` is missing):
 
 ```bash
 for t in test_*.py; do .venv/bin/python -I $t; done
