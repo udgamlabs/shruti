@@ -30,6 +30,10 @@ Send binary frames of 16-bit little-endian PCM, mono, of any size. Send the text
 the server transcribes what is left, replies `done` and closes. Send `{"type": "keywords", "keywords": ["a", "b"]}` at any
 time to replace the keyword list (see [Keywords](#keywords)). Any other text message is an error.
 
+Send audio at the rate it was recorded (phone audio as `sample_rate=8000`); the server converts it to 16 kHz by linear
+interpolation. Do not upsample phone audio first with a sharper resampler such as soxr: the voice activity detector, which
+finds the pauses, can then take much of the speech for silence.
+
 You receive JSON:
 
 ```json
@@ -160,8 +164,10 @@ On a Mac (Apple silicon), Hindi 4-bit build, with clips made by the macOS Hindi 
 
 - Text arrives about 0.6 to 0.9 s after the speaker stops: the 500 ms pause, then mostly 0.1 to 0.2 s to transcribe (up to
   0.35 s on one clip).
-- 8 kHz audio gives the same text as 16 kHz on most clips: 3 of 4 in a re-run on 2026-12-06. On the fourth, both rates
-  misheard the first words, each differently.
+- 8 kHz audio: 150 FLEURS Hindi test clips (read speech, reduced to 8 kHz on a computer, not a phone line), streamed in
+  20 ms messages, came back with 25.0% of words wrong, against 22.1% for the same clips at 16 kHz (2026-12-06). It was
+  25.0% with and without soxr installed. The same clips upsampled to 16 kHz with soxr before the voice activity detector
+  gave 45% or more, because about a third of the speech was not found.
 - 5 s of digital silence and 5 s of faint hiss give no text.
 - 31 s of speech with no pause is cut at 28.0 s, and the second phrase starts at 28.0 s.
 - Four connections at once, real time: all correct; with 2 workers, two of them waited 0.27 to 0.44 s for their text.
@@ -186,6 +192,8 @@ for t in test_*.py; do .venv/bin/python -I $t; done
   sentences with almost no pauses came back without the third sentence, also when the model was run on the clip directly,
   so it is the model's behaviour. With `silence_ms=200` the three sentences were cut apart and all came back. On real read
   speech it is rare: 1 of 418 Hindi and 0 of 472 Telugu FLEURS test clips lost 3 or more words at the end.
+- **No anti-aliasing filter above 16 kHz.** Audio sent at 22.05 to 48 kHz is converted by linear interpolation; this was
+  not measured on real microphone audio.
 - **No authentication or TLS.** It listens on 127.0.0.1 by default. Put it behind a proxy with TLS before exposing it.
 - **Not tested:** real phone calls, real microphones, noise, other languages (numbers and keywords: any language but
   Hindi and Telugu), Linux and Windows, and more than four connections.

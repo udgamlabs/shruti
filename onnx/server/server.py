@@ -43,7 +43,7 @@ from indic_norm import normalize
 from itn import to_digits
 from phonetic_match import DEFAULT_THRESHOLD, match
 from phonetic_match import _words as keyword_words
-from shruti_onnx import RATE, Shruti, language_code, resample
+from shruti_onnx import RATE, Shruti, language_code
 from websockets.asyncio.server import serve
 
 VAD_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
@@ -83,6 +83,15 @@ class Silero:
     def __call__(self, window):
         prob, self.h, self.c = self.session.run(None, {"x": window[None], "h": self.h, "c": self.c})
         return float(prob[0, 0])
+
+
+def to_16k(x, rate):
+    """Linear interpolation, on purpose not shruti_onnx.resample. That uses soxr when it is installed, and on soxr's
+    conversion of 8 kHz audio the voice activity detector (VAD) takes much of the speech for silence."""
+    if rate == RATE or not len(x):
+        return x
+    n = int(round(len(x) * RATE / rate))
+    return np.interp(np.arange(n) * rate / RATE, np.arange(len(x)), x).astype(np.float32)
 
 
 class Segmenter:
@@ -283,7 +292,7 @@ class Server:
                     await ws.send(json.dumps({"type": "error", "message": "audio frames must be 16-bit samples (an even number of bytes)"}))
                     continue
                 x = np.frombuffer(msg, "<i2").astype(np.float32) / 32768.0
-                phrases, started = seg.feed(resample(x, rate))
+                phrases, started = seg.feed(to_16k(x, rate))
                 for s in started:
                     await ws.send(json.dumps({"type": "speech_started", "start": round(s / RATE, 2)}))
                 for phrase in phrases:
