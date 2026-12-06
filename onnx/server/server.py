@@ -26,6 +26,8 @@ Protocol
   With keywords, "final" has "keywords": [{"keyword": "...", "heard": "...", "score": 0.08}], lower score = closer, [] if none.
 
 Phrases are cut by Silero VAD (the same silero_vad.onnx as onnx/samples/cpp) at pauses, and at 28 s at most.
+
+The path /twilio takes a Twilio Media Stream instead of the protocol above (see twilio_stream.py).
 """
 import argparse
 import asyncio
@@ -39,6 +41,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 import onnxruntime as ort
+import twilio_stream
 from indic_norm import normalize
 from itn import to_digits
 from phonetic_match import DEFAULT_THRESHOLD, match
@@ -251,6 +254,10 @@ class Server:
         return code, rate, language, silence_ms, numbers, keywords, threshold
 
     async def handle(self, ws):
+        if urlparse(ws.request.path).path.rstrip("/") == twilio_stream.PATH:   # a phone call, see twilio_stream.py
+            ws = await twilio_stream.accept(ws)
+            if ws is None:
+                return
         try:
             code, rate, language, silence_ms, numbers, keywords, threshold = self.options(ws.request.path)
         except (ValueError, KeyError) as e:

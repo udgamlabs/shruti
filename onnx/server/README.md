@@ -14,7 +14,8 @@ sample uses), and checks the detector's SHA-256.
 
 ## Protocol
 
-Connect to `ws://127.0.0.1:8765/?lang=hindi&sample_rate=16000`.
+Connect to `ws://127.0.0.1:8765/?lang=hindi&sample_rate=16000`. (The path `/twilio` is for
+[phone calls](#phone-calls-twilio-media-streams).)
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -126,6 +127,42 @@ after that reply (a phrase already waiting keeps the list it ended with); an emp
   keywords 0.62 s at the default threshold, 1.1 s at 0.5. Its time is part of `latency_ms`. For a short list it is a few
   milliseconds.
 
+## Phone calls (Twilio Media Streams)
+
+At the path `/twilio` the server takes a [Twilio Media Stream](https://www.twilio.com/docs/voice/media-streams/websocket-messages)
+(8 kHz mu-law audio in JSON messages) instead of the protocol above. Point a `<Stream>` at it:
+
+```xml
+<Response>
+  <Connect>
+    <Stream url="wss://your.host/twilio">
+      <Parameter name="numbers" value="digits"/>
+      <Parameter name="keywords" value="डॉक्टर,अपॉइंटमेंट"/>
+    </Stream>
+  </Connect>
+</Response>
+```
+
+Twilio connects over `wss` only, so put a proxy with TLS in front of the server, and forward only `/twilio`: every other
+path is the open protocol above.
+
+- `<Parameter>`s stand in for the URL options (`lang`, `language`, `silence_ms`, `numbers`, `keywords`,
+  `keyword_threshold`), because a `<Stream>` URL cannot have a query string. The sample rate is always 8000. Twilio wants a
+  parameter's name and value under 500 characters together.
+- **Nothing is sent back to Twilio**, which does not accept these messages. The server prints each one as a JSON line with
+  the call's `callSid` and `streamSid` added, so the transcripts of your calls end up wherever the server's output goes:
+
+  ```json
+  {"callSid": "CA…", "streamSid": "MZ…", "type": "final", "text": "…", "language": "hi", "start": 1.56, "end": 4.55, "latency_ms": 166}
+  ```
+
+  To feed an agent instead, change `Call.send` in `twilio_stream.py`.
+- Only the `inbound` track (what Twilio receives from the other party) is transcribed. `dtmf` and `mark` are ignored.
+- With `<Connect><Stream>` as above, the caller hears silence: the server only listens. `<Start><Stream>` lets the call go
+  on with the next TwiML instruction.
+- **The server does not check the `X-Twilio-Signature` header**, which Twilio says your application must validate. Check
+  it in the proxy, or add the check, before you open the path to the internet.
+
 ## Where these come from
 
 Both features are old ideas, kept only where a test on Shruti's real mistakes showed they help. The tests used FLEURS test
@@ -176,8 +213,11 @@ On a Mac (Apple silicon), Hindi 4-bit build, with clips made by the macOS Hindi 
   voice, streams it at 16 kHz and 8 kHz, and checks digits, keyword matches, a keywords message in the middle of a stream,
   rejected options, that a connection with none of the new options gets exactly the old messages, and that audio is still
   read while an earlier phrase is being processed.
+- Phone calls: `test_twilio_stream.py` replays messages built to Twilio's documented format, with the macOS Hindi voice as
+  mu-law audio, and checks that the text is the same as over the normal protocol and that nothing is sent back. No Twilio
+  account or real call was used.
 
-Run all the tests (the end-to-end one is skipped when macOS `say` is missing):
+Run all the tests (the ones that need speech are skipped when macOS `say` is missing):
 
 ```bash
 for t in test_*.py; do .venv/bin/python -I $t; done
@@ -195,6 +235,6 @@ for t in test_*.py; do .venv/bin/python -I $t; done
 - **No anti-aliasing filter above 16 kHz.** Audio sent at 22.05 to 48 kHz is converted by linear interpolation; this was
   not measured on real microphone audio.
 - **No authentication or TLS.** It listens on 127.0.0.1 by default. Put it behind a proxy with TLS before exposing it.
-- **Not tested:** real phone calls, real microphones, noise, other languages (numbers and keywords: any language but
+- **Not tested:** real phone calls (Twilio included), real microphones, noise, other languages (numbers and keywords: any language but
   Hindi and Telugu), Linux and Windows, and more than four connections.
 - The model's own limits apply: see [../docs/limits.md](../docs/limits.md).
