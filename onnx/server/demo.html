@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- Speak into the microphone, see the text. One file, no build step, nothing loaded from the internet.
+     Start the server (python server.py --lang hindi), then open this file in a browser. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Shruti live</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  input { box-sizing: border-box; width: 100%; font: inherit; }
+  button { margin: .5rem .5rem 0 0; padding: .3rem 1.4rem; font: inherit; }
+  small, #status { opacity: .7; }
+</style>
+<h1>Shruti live</h1>
+<label>Server <input id="url" value="ws://127.0.0.1:8765/" spellcheck="false"></label>
+<small>Options go in the address, for example <code>?numbers=digits&amp;keywords=डॉक्टर,टिकट</code></small>
+<div><button id="button">Start</button><span id="status" role="status"></span></div>
+<ol id="text" aria-live="polite"></ol>
+
+<script>
+// Runs on the audio thread: the microphone as 20 ms pieces of 16-bit samples.
+const WORKLET = `
+registerProcessor("pcm16", class extends AudioWorkletProcessor {
+  constructor() { super(); this.piece = new Int16Array(320); this.n = 0; }
+  process([[channel]]) {
+    for (const x of channel || []) {
+      this.piece[this.n++] = Math.max(-1, Math.min(1, x)) * 32767;
+      if (this.n === this.piece.length) { this.port.postMessage(this.piece.buffer.slice(0)); this.n = 0; }
+    }
+    return true;
+  }
+});`;
+
+const $ = id => document.getElementById(id);
+const status = message => $("status").textContent = message;
+let ws = null, mic = null, audio = null;
+
+function release() {   // let go of the microphone
+  mic?.getTracks().forEach(track => track.stop());
+  audio?.close();
+  mic = audio = null;
+}
+
+async function start() {
+  $("button").disabled = true;
+  status("starting");
+  try {
+    if (!navigator.mediaDevices) throw new Error("the microphone needs https, localhost or a page opened from disk");
+    audio = new AudioContext({ sampleRate: 16000 });   // the browser resamples to the model's own rate
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // a data: URL, because a page opened from disk may not load a blob: one
+    await audio.audioWorklet.addModule("data:text/javascript," + encodeURIComponent(WORKLET));
+    const pcm = new AudioWorkletNode(audio, "pcm16", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+    audio.createMediaStreamSource(mic).connect(pcm);
+    const url = new URL($("url").value);
+    url.searchParams.set("sample_rate", audio.sampleRate);
+    ws = new WebSocket(url);
+    pcm.port.onmessage = e => { if (ws?.readyState === WebSocket.OPEN) ws.send(e.data); };
+  } catch (e) {
+    release();
+    status(e.message);
+    $("button").disabled = false;
+    return;
+  }
+  ws.onmessage = e => receive(JSON.parse(e.data));
+  ws.onclose = e => {
+    release();
+    ws = null;
+    $("button").textContent = "Start";
+    $("button").disabled = false;
+    if (e.code === 1000) status("stopped");
+    else if (e.code !== 1008) status("could not reach the server, or the connection was lost");
+  };   // 1008 is a refused option: the server's own error message stays on screen
+  $("button").textContent = "Stop";
+  $("button").disabled = false;
+}
+
+function stop() {
+  release();
+  if (ws.readyState !== WebSocket.OPEN) return ws.close();
+  ws.send(JSON.stringify({ type: "end" }));   // the server sends the last text, then "done", and closes
+  $("button").disabled = true;
+  status("finishing");
+}
+
+function receive(m) {
+  if (m.type === "ready") status("listening");
+  if (m.type === "speech_started") status("hearing speech");
+  if (m.type === "error") status(m.message);
+  if (m.type !== "final") return;
+  const line = document.createElement("li");
+  line.textContent = m.text;
+  if (m.keywords?.length) {
+    const found = document.createElement("small");
+    found.textContent = " [" + m.keywords.map(k => k.keyword).join(", ") + "]";
+    line.append(found);
+  }
+  $("text").append(line);
+  line.scrollIntoView({ block: "nearest" });
+  if (audio) status("listening");
+}
+
+$("button").onclick = () => ws ? stop() : start();
+</script>
