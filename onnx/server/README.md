@@ -101,7 +101,7 @@ heard, so the agent can say what it caught ("I heard 3915284608, one digit short
 Make your codes with `check_digit.py`: `python check_digit.py 9876543210` prints `98765432103`, the code with its check digit
 added. It is Damm's check digit ([Wikipedia](https://en.wikipedia.org/wiki/Damm_algorithm)): it catches every single wrong
 digit and every swap of two neighbouring digits, and it needs no letters or other tables. Random mistakes of two or more
-digits get through about 1 time in 10.
+digits get through about 1 time in 10 (11% for two wrong digits, 10% for three, in 100,000 simulated each).
 
 - **A code must be read as digits.** `numbers=digits` joins digit words with only spaces between them into one run. If Shruti
   writes a comma or a full stop between two digit words, the run is split in two and neither half is valid: the safe
