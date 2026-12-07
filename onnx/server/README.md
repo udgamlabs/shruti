@@ -1,5 +1,8 @@
 # Shruti over a WebSocket
 
+**This is an example, not a production service: it has no authentication and no TLS.** It listens on `127.0.0.1` by
+default. Do not open it to a network without putting your own protection in front of it.
+
 A small server for live audio: a phone call, a voice agent or a microphone streams audio in, and the text of each phrase
 comes back after the speaker pauses. It runs the `shruti-onnx` package on your own machine, with no key and no cloud.
 
@@ -153,7 +156,11 @@ What these numbers do not tell you:
   (swan); none were found in the test data, but a Hindi speaker has not yet reviewed the merge list. The Hindi number word
   list comes from web pages and was not reviewed either.
 
-The five modules come from the research runs (reports in [research/](research/)) and use only the standard library; each
+The reports from those research runs are kept out of this repository, in
+[research/ on a branch of the author's fork](https://github.com/abhisheksharma001/shruti/tree/server-research/onnx/server/research);
+comments in the code that name `research/...` mean that folder.
+
+The five modules come from the research runs and use only the standard library; each
 of the three groups has a test file. One change since, apart from comments: `phonetic_match.py` now caches its costs and skips stretches of words whose length alone puts them
 over the threshold, which is about 4.6 times faster and gave identical output on 900 FLEURS sentence and keyword-list cases.
 
