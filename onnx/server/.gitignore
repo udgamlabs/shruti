@@ -1,0 +1,3 @@
+.venv/
+silero_vad_v6.3.onnx
+__pycache__/
