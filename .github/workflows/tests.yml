@@ -23,8 +23,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install ./onnx/python pytest
+      - run: python -m pip install ./onnx/python pytest websockets
       - name: Checksums written in the repository
         run: pytest -v tests
       - name: shruti-onnx, without model files
         run: pytest -v onnx/python/tests
+      - name: onnx/server unit tests, without model files
+        # test_server_e2e.py is left out: it needs macOS voices and the speech model.
+        run: pytest -v onnx/server --ignore=onnx/server/test_server_e2e.py
