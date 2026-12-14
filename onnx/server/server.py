@@ -9,6 +9,8 @@ Protocol
             language     "en" for speech that is all English; leave it out to detect (default)
             silence_ms   how long a pause ends a phrase (default 500)
             numbers      "digits": spoken numbers become digits (Hindi and Telugu models only)
+            code_digits  4 to 30, with numbers=digits: each run of 4 or more digits in a "final" is reported in "codes", valid only
+                         when it is exactly this many digits and ends on its Damm check digit (see check_digit.py)
             keywords     comma-separated, URL-encoded: words to look for, even if misheard (at most 100, each 1-40 characters
                          and 1-3 words, 150 words in all)
             keyword_threshold  0 to 0.5, how far a heard word may be from a keyword (default 0.165)
@@ -23,6 +25,7 @@ Protocol
             {"type": "error", "message": "..."}
   Times are seconds of audio since the connection opened. latency_ms is the time from the end of the pause to the text.
   With numbers=digits, "final" has "text" with digits and "spoken_text" with Shruti's own words.
+  With code_digits, "final" has "codes": [{"digits": "98765432103", "valid": true}], [] if no run of 4 or more digits was heard.
   With keywords, "final" has "keywords": [{"keyword": "...", "heard": "...", "score": 0.08}], lower score = closer, [] if none.
 
 Phrases are cut by Silero VAD v6.3 at pauses, and at 28 s at most.
@@ -40,6 +43,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 import onnxruntime as ort
 from indic_norm import normalize
+from check_digit import find_codes
 from itn import to_digits
 from phonetic_match import DEFAULT_THRESHOLD, match
 from phonetic_match import _words as keyword_words
@@ -55,6 +59,7 @@ MAX_PHRASE_S = 28.0      # stay under the model's 30 s window
 MIN_SPEECH_S = 0.25      # shorter blips are dropped
 PAD_S = 0.2              # audio kept before the speech starts and after it ends
 NUMBER_LANGS = ("hi", "te")   # the languages itn.to_digits knows
+CODE_DIGITS = (4, 30)        # the shortest and longest code_digits accepted
 MAX_KEYWORDS = 100           # these limits keep matching under about 1 s for a full 28 s phrase (see README)
 MAX_KEYWORD_CHARS = 40
 MAX_KEYWORD_WORDS = 3
@@ -199,14 +204,17 @@ def find_keywords(text, lang, keywords, threshold):
     return out
 
 
-def postprocess(text, lang, numbers, keywords, threshold):
+def postprocess(text, lang, numbers, keywords, threshold, code_digits=None):
     """Extra fields for a "final" message, from Shruti's own text. {} when no option is on.
     lang: the model's language code. numbers: None or "digits". keywords: list of strings, may be empty.
+    code_digits: None, or how many digits a code has (with numbers="digits").
     Keywords are looked for in the spoken text, before numbers become digits."""
     extra = {}
     if numbers == "digits":
         extra["text"] = to_digits(text, lang)
         extra["spoken_text"] = text
+        if code_digits:
+            extra["codes"] = find_codes(extra["text"], code_digits)
     if keywords:
         extra["keywords"] = find_keywords(text, lang, keywords, threshold)
     return extra
@@ -246,6 +254,11 @@ class Server:
             raise ValueError("numbers must be 'digits', or left out to keep the spoken words")
         if numbers and code not in NUMBER_LANGS:
             raise ValueError(f"numbers=digits works for the {' and '.join(NUMBER_LANGS)} models only, not {code!r}")
+        code_digits = int(q["code_digits"]) if "code_digits" in q else None
+        if code_digits is not None and not numbers:
+            raise ValueError("code_digits needs numbers=digits")
+        if code_digits is not None and not CODE_DIGITS[0] <= code_digits <= CODE_DIGITS[1]:
+            raise ValueError(f"code_digits must be between {CODE_DIGITS[0]} and {CODE_DIGITS[1]}")
         keywords = check_keywords(q["keywords"].split(",")) if "keywords" in q else []
         try:
             threshold = float(q.get("keyword_threshold", DEFAULT_THRESHOLD))
@@ -253,11 +266,11 @@ class Server:
             threshold = None
         if threshold is None or not 0 <= threshold <= MAX_THRESHOLD:
             raise ValueError(f"keyword_threshold must be a number from 0 to {MAX_THRESHOLD}")
-        return code, rate, language, silence_ms, numbers, keywords, threshold
+        return code, rate, language, silence_ms, numbers, keywords, threshold, code_digits
 
     async def handle(self, ws):
         try:
-            code, rate, language, silence_ms, numbers, keywords, threshold = self.options(ws.request.path)
+            code, rate, language, silence_ms, numbers, keywords, threshold, code_digits = self.options(ws.request.path)
         except (ValueError, KeyError) as e:
             await ws.send(json.dumps({"type": "error", "message": str(e)}))
             await ws.close(1008, "bad options")
@@ -277,7 +290,7 @@ class Server:
                 if r["text"]:
                     extra = {}
                     if numbers or kws:
-                        extra = await loop.run_in_executor(self.text_pool, postprocess, r["text"], code, numbers, kws, threshold)
+                        extra = await loop.run_in_executor(self.text_pool, postprocess, r["text"], code, numbers, kws, threshold, code_digits)
                     await ws.send(json.dumps({"type": "final", "text": r["text"], "language": r["language"],
                                               "start": round(start / RATE, 2), "end": round((start + len(x)) / RATE, 2),
                                               "latency_ms": round((time.monotonic() - heard) * 1000), **extra}, ensure_ascii=False))
